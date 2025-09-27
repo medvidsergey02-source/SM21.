@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Учет времени перерывов сотрудников</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            text-align: center;
+        }
+        #employee-select {
+            margin-bottom: 20px;
+        }
+        #timer {
+            font-size: 24px;
+            margin: 20px 0;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 10px;
+            font-size: 16px;
+        }
+        #status-list {
+            margin-top: 30px;
+            text-align: left;
+            max-width: 600px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        #status-list ul {
+            list-style-type: none;
+            padding: 0;
+        }
+        #status-list li {
+            background: #f0f0f0;
+            margin: 5px 0;
+            padding: 10px;
+            border-radius: 5px;
+        }
+        #log {
+            margin-top: 30px;
+            text-align: left;
+            max-width: 600px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        #log ul {
+            list-style-type: none;
+            padding: 0;
+        }
+        #log li {
+            background: #e0e0e0;
+            margin: 5px 0;
+            padding: 10px;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Учет времени перерывов сотрудников</h1>
+    
+    <div id="employee-select">
+        <label for="employee">Выберите себя (свой ID):</label>
+        <select id="employee">
+            <option value="employee1">Сотрудник 1</option>
+            <option value="employee2">Сотрудник 2</option>
+            <option value="employee3">Сотрудник 3</option>
+            <option value="employee4">Сотрудник 4</option>
+            <option value="employee5">Сотрудник 5</option>
+            <option value="employee6">Сотрудник 6</option>
+            <option value="employee7">Сотрудник 7</option>
+            <option value="employee8">Сотрудник 8</option>
+            <option value="employee9">Сотрудник 9</option>
+            <option value="employee10">Сотрудник 10</option>
+            <option value="employee11">Сотрудник 11</option>
+            <option value="employee12">Сотрудник 12</option>
+        </select>
+    </div>
+    
+    <button id="start-break">Начать перерыв</button>
+    <button id="end-break" disabled>Завершить перерыв</button>
+    
+    <div id="timer">Время вашего перерыва: 00:00:00</div>
+    
+    <div id="status-list">
+        <h2>Кто сейчас на перерыве</h2>
+        <ul id="current-breaks"></ul>
+    </div>
+    
+    <div id="log">
+        <h2>Журнал всех перерывов</h2>
+        <ul id="break-log"></ul>
+    </div>
+
+    <!-- Основной скрипт как модуль -->
+    <script type="module">
+        // Импорт Firebase SDK v10 (браузер загрузит автоматически)
+        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-app.js';
+        import { getDatabase, ref, onValue, set, push, remove } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-database.js';
+
+        // ВАША КОНФИГУРАЦИЯ: Вставьте только ОДИН раз! Замените на реальные значения.
+        const firebaseConfig = {
+  apiKey: "AIzaSyDdV7kNFkurrfhpZnah33AQ_l2YHvMqRQs",
+  authDomain: "breakingcontrol-ce0ec.firebaseapp.com",
+  databaseURL: "https://breakingcontrol-ce0ec-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "breakingcontrol-ce0ec",
+  storageBucket: "breakingcontrol-ce0ec.firebasestorage.app",
+  messagingSenderId: "285224650119",
+  appId: "1:285224650119:web:aa502f5f4b3070dbc93f22"
+};
+
+        // Инициализация Firebase
+        const app = initializeApp(firebaseConfig);
+        const database = getDatabase(app);
+
+        // Ссылки на данные в БД
+        const breaksRef = ref(database, 'breaks'); // Текущие перерывы
+        const logsRef = ref(database, 'logs'); // Журнал перерывов
+
+        let timerInterval;
+        let startTime;
+        let elapsedTime = 0;
+        const timerDisplay = document.getElementById('timer');
+        const startButton = document.getElementById('start-break');
+        const endButton = document.getElementById('end-break');
+        const employeeSelect = document.getElementById('employee');
+        const currentBreaksList = document.getElementById('current-breaks');
+        const logList = document.getElementById('break-log');
+
+        // Форматирование времени
+        function formatTime(seconds) {
+            const hrs = Math.floor(seconds / 3600);
+            const mins = Math.floor((seconds % 3600) / 60);
+            const secs = seconds % 60;
+            return `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+        }
+
+        // Обновление таймера
+        function updateTimer() {
+            elapsedTime = Math.floor((Date.now() - startTime) / 1000);
+            timerDisplay.textContent = `Время вашего перерыва: ${formatTime(elapsedTime)}`;
+        }
+
+        // Запуск перерыва
+        startButton.addEventListener('click', () => {
+            const employee = employeeSelect.value;
+            if (!timerInterval && employee) {
+                startTime = Date.now();
+                timerInterval = setInterval(updateTimer, 1000);
+                updateTimer(); // Немедленное обновление
+                startButton.disabled = true;
+                endButton.disabled = false;
+
+                // Сохраняем в Firebase текущий перерыв
+                set(ref(database, `breaks/${employee}`), {
+                    startTime: startTime,
+                    employee: employee.replace('employee', 'Сотрудник ')
+                });
+            } else {
+                alert('Выберите сотрудника!');
+            }
+        });
+
+        // Завершение перерыва
+        endButton.addEventListener('click', () => {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+                updateTimer(); // Точная длительность
+                const employee = employeeSelect.value;
+                const breakDuration = formatTime(elapsedTime);
+                const endTime = Date.now();
+
+                // Добавляем в журнал
+                push(logsRef, {
+                    employee: employee.replace('employee', 'Сотрудник '),
+                    start: new Date(startTime).toLocaleTimeString(),
+                    end: new Date(endTime).toLocaleTimeString(),
+                    duration: breakDuration
+                });
+
+                // Удаляем из текущих перерывов
+                remove(ref(database, `breaks/${employee}`));
+
+                timerDisplay.textContent = 'Время вашего перерыва: 00:00:00';
+                elapsedTime = 0;
+                startButton.disabled = false;
+                endButton.disabled = true;
+            }
+        });
+
+        // Отображение текущих перерывов (реальное время)
+        onValue(breaksRef, (snapshot) => {
+            currentBreaksList.innerHTML = '';
+            snapshot.forEach((childSnapshot) => {
+                const data = childSnapshot.val();
+                const currentElapsed = Math.floor((Date.now() - data.startTime) / 1000);
+                const li = document.createElement('li');
+                li.textContent = `${data.employee} на перерыве: ${formatTime(currentElapsed)} (с ${new Date(data.startTime).toLocaleTimeString()})`;
+                currentBreaksList.appendChild(li);
+            });
+        });
+
+        // Отображение журнала (реальное время)
+        onValue(logsRef, (snapshot) => {
+            logList.innerHTML = '';
+            snapshot.forEach((childSnapshot) => {
+                const data = childSnapshot.val();
+                const li = document.createElement('li');
+                li.textContent = `${data.employee} - Перерыв с ${data.start} по ${data.end} (Длительность: ${data.duration})`;
+                logList.appendChild(li);
+            });
+        });
+
+        // Блокировка кнопок, если сотрудник уже на перерыве (проверка при загрузке)
+        employeeSelect.addEventListener('change', () => {
+            const employee = employeeSelect.value;
+            const breakRef = ref(database, `breaks/${employee}`);
+            onValue(breakRef, (snapshot) => {
+                if (snapshot.exists()) {
+                    startButton.disabled = true;
+                    endButton.disabled = false;
+                    startTime = snapshot.val().startTime;
+                    timerInterval = setInterval(updateTimer, 1000);
+                    updateTimer();
+                } else {
+                    startButton.disabled = false;
+                    endButton.disabled = true;
+                    if (timerInterval) clearInterval(timerInterval);
+                    timerDisplay.textContent = 'Время вашего перерыва: 00:00:00';
+                    elapsedTime = 0;
+                }
+            });
+        });
+    </script>
+</body>
+</html>
